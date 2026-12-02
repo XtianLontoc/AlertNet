@@ -264,25 +264,31 @@ def create_reading(reading: SensorReading):
     conn.commit()
 
     # --- AUTOMATIC RESPONSE & RESET ---
+    #
+    # Only touch pump/alarm when the device is NOT in manual override.
+    # In manual mode the control row is authoritative: whatever the
+    # dashboard last wrote (on OR off) stays exactly as it is until the
+    # operator changes it. This is what makes "turn alarm off in manual
+    # mode" actually stick on the next reading.
     control_row = conn.execute(
-        "SELECT manual_override FROM device_control WHERE device_id = ?", 
+        "SELECT manual_override FROM device_control WHERE device_id = ?",
         (reading.device_id,)
     ).fetchone()
-    
+
     is_manual = bool(control_row["manual_override"]) if control_row else False
 
     if not is_manual:
         if reading.flame_detected or reading.hazard_detected:
             # Turn ON pump and alarm if there is a fire/hazard
             conn.execute("""
-                UPDATE device_control 
+                UPDATE device_control
                 SET pump = 1, alarm = 1, updated_at = CURRENT_TIMESTAMP
                 WHERE device_id = ?
             """, (reading.device_id,))
         else:
             # Turn OFF pump and alarm if everything is safe
             conn.execute("""
-                UPDATE device_control 
+                UPDATE device_control
                 SET pump = 0, alarm = 0, updated_at = CURRENT_TIMESTAMP
                 WHERE device_id = ?
             """, (reading.device_id,))
@@ -469,6 +475,16 @@ def update_device_control(
     device_id: str,
     control: DeviceControl
 ):
+    """Write the operator's intent to device_control.
+
+    The row is authoritative while manual_override is true. Turning
+    manual override off (or turning pump/alarm off) takes effect
+    immediately — the server does not wait for the next reading and
+    does not second-guess the payload.
+
+    The physical device (ESP32 or simulate_device.py) is responsible
+    for polling GET /api/control/{device_id} and driving the relay/buzzer.
+    """
 
     conn = get_connection()
 
@@ -501,6 +517,13 @@ def update_device_control(
     conn.commit()
 
     conn.close()
+
+    print(
+        f"Control update for {device_id}: "
+        f"manual={control.manual_override} "
+        f"pump={control.pump} alarm={control.alarm} "
+        f"angle={control.target_angle}"
+    )
 
     return {
         "message": "Device control updated",

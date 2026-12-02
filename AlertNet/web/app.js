@@ -316,6 +316,8 @@ function renderControl() {
     const t = $("targetMarker");
     t.hidden = !c.manual_override;
     if (c.manual_override && has(c.target_angle)) t.style.transform = `rotate(${Number(c.target_angle)}deg)`;
+
+    syncManualSiren();   // <-- add this line
 }
 
 // rotate the short way round so 350° -> 10° doesn't spin backwards
@@ -707,6 +709,20 @@ function startSiren() {
     tick();
     if (alertState.repeats < SIREN_MAX_REPEATS && !alertState.silenced && alertsOn) {
         alertState.timer = setInterval(tick, SIREN_EVERY_MS);
+    }
+}
+
+let manualSirenTimer = null;
+
+function syncManualSiren() {
+    const want = !!(state.control && state.control.alarm);
+    if (want && !manualSirenTimer && alertsOn) {
+        // start a repeating beep until the alarm flag is cleared
+        manualSirenTimer = setInterval(beep, SIREN_EVERY_MS);
+        beep();
+    } else if (!want && manualSirenTimer) {
+        clearInterval(manualSirenTimer);
+        manualSirenTimer = null;
     }
 }
 
